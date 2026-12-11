@@ -1,0 +1,139 @@
+from unittest.mock import patch
+
+from main import load_products, main
+
+
+def test_load_products(tmp_path):
+    file_path = tmp_path / "example.txt"
+    csv_content = "name,url\nTest Book,https://example.com/book\n"
+    file_path.write_text(csv_content, encoding="utf-8")
+    result = load_products(file_path)
+    assert result == [{'name': 'Test Book', 'url': 'https://example.com/book'}]
+
+
+def test_load_products_duplicate_urls(tmp_path):
+    file_path = tmp_path / "products.csv"
+    csv_content = "name,url\nTest Book,https://example.com/book\nTest Book 2,https://example.com/book\nTest Book 3,https://example.com/book-3\n"
+    file_path.write_text(csv_content, encoding="utf-8")
+    result = load_products(file_path)
+    assert result == [
+        {'name': 'Test Book', 'url': 'https://example.com/book'}, 
+        {'name': 'Test Book 3', 'url': 'https://example.com/book-3'}
+        ]
+
+
+def test_load_products_skips_empty_fields(tmp_path):
+    file_path = tmp_path / "products.csv"
+    csv_content = (
+        "name,url\n"
+        "First Book,https://example.com/book-1\n"
+        ",https://example.com/book-2\n"
+        "Third Book,\n"
+        "Fourth Book,https://example.com/book-4\n"
+    )
+    file_path.write_text(csv_content, encoding="utf-8")
+    result = load_products(file_path)
+    assert result == [
+        {'name': 'First Book', 'url': 'https://example.com/book-1'}, 
+        {'name': 'Fourth Book', 'url': 'https://example.com/book-4'}
+    ]
+
+
+def test_load_products_strips_whitespace(tmp_path):
+    file_path = tmp_path / "products.csv"
+    csv_content = (
+        "name,url\n"
+        "   Python Book   ,   https://example.com/python\n"
+    )
+    file_path.write_text(csv_content, encoding="utf-8")
+    result = load_products(file_path)
+    assert result == [{'name': 'Python Book', 'url': 'https://example.com/python'}]
+
+
+def test_load_products_empty_csv(tmp_path):
+    file_path = tmp_path / "products.csv"
+    csv_content = "name,url\n"
+    file_path.write_text(csv_content, encoding="utf-8")
+    result = load_products(file_path)
+    assert result == []
+
+
+def test_main_unavailable():
+    with (
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.fetch_page", return_value=None) as mock_fetch,
+        patch("main.parse_price") as mock_parse,
+        patch("main.save_price") as mock_save,
+        patch("main.init_db")
+    ):
+        main()
+        mock_fetch.assert_called_once_with("https://exemple.com/book")
+        mock_parse.assert_not_called()
+        mock_save.assert_not_called()
+
+
+def test_main_price_unavailable():
+    with (
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.fetch_page", return_value="<html></html>") as mock_fetch,
+        patch("main.parse_price", return_value=None) as mock_parse,
+        patch("main.save_price") as mock_save,
+        patch("main.init_db")
+    ):
+        main()
+        mock_fetch.assert_called_once_with("https://exemple.com/book")
+        mock_parse.assert_called_once_with("<html></html>")
+        mock_save.assert_not_called()
+
+
+def test_main_first_price():
+    with (
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.fetch_page", return_value="<html></html>"),
+        patch("main.parse_price", return_value=51.77),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=1),
+        patch("main.get_latest_price", return_value=None),
+        patch("main.save_price") as mock_save,
+    ):
+        main()
+        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
+        mock_save.assert_called_once_with(1, 51.77)
+
+def test_main_price_drop(capsys):
+    with (
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.fetch_page", return_value="<html></html>"),
+        patch("main.parse_price", return_value=80.0),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=1),
+        patch("main.get_latest_price", return_value=100.0),
+        patch("main.save_price") as mock_save,
+    ):
+        main()
+        captured = capsys.readouterr()
+        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
+        mock_save.assert_called_once_with(1, 80.0)
+        assert "Price dropped:" in captured.out
+        assert "(-20.00%)" in captured.out
+
+
+def test_main_price_increase(capsys):
+    with (
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.fetch_page", return_value="<html></html>"),
+        patch("main.parse_price", return_value=100.0),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=1),
+        patch("main.get_latest_price", return_value=80.0),
+        patch("main.save_price") as mock_save,
+    ):
+        main()
+        captured = capsys.readouterr()
+        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
+        mock_save.assert_called_once_with(1, 100.0)
+        assert "Price increased:" in captured.out
+        assert "(25.00%)" in captured.out
