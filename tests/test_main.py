@@ -1,6 +1,13 @@
 from unittest.mock import patch
+import sqlite3
 
 from main import load_products, main
+
+
+def test_sample_products(sample_products):
+    assert len(sample_products) == 1
+    assert sample_products[0]["name"] == "Test Book"
+    assert sample_products[0]["url"] == "https://example.com/book"
 
 
 def test_load_products(tmp_path):
@@ -60,35 +67,35 @@ def test_load_products_empty_csv(tmp_path):
 
 def test_main_unavailable():
     with (
-        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://example.com/book"}]),
         patch("main.fetch_page", return_value=None) as mock_fetch,
         patch("main.parse_price") as mock_parse,
         patch("main.save_price") as mock_save,
         patch("main.init_db")
     ):
         main()
-        mock_fetch.assert_called_once_with("https://exemple.com/book")
+        mock_fetch.assert_called_once_with("https://example.com/book")
         mock_parse.assert_not_called()
         mock_save.assert_not_called()
 
 
 def test_main_price_unavailable():
     with (
-        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://example.com/book"}]),
         patch("main.fetch_page", return_value="<html></html>") as mock_fetch,
         patch("main.parse_price", return_value=None) as mock_parse,
         patch("main.save_price") as mock_save,
         patch("main.init_db")
     ):
         main()
-        mock_fetch.assert_called_once_with("https://exemple.com/book")
+        mock_fetch.assert_called_once_with("https://example.com/book")
         mock_parse.assert_called_once_with("<html></html>")
         mock_save.assert_not_called()
 
 
 def test_main_first_price():
     with (
-        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
+        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://example.com/book"}]),
         patch("main.fetch_page", return_value="<html></html>"),
         patch("main.parse_price", return_value=51.77),
         patch("main.init_db"),
@@ -98,42 +105,117 @@ def test_main_first_price():
         patch("main.save_price") as mock_save,
     ):
         main()
-        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
+        mock_product.assert_called_once_with("Test Book", "https://example.com/book")
         mock_save.assert_called_once_with(1, 51.77)
 
-def test_main_price_drop(capsys):
+def test_main_price_drop(capsys, sample_products, mock_price_dependencies):
     with (
-        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
-        patch("main.fetch_page", return_value="<html></html>"),
-        patch("main.parse_price", return_value=80.0),
+        patch("main.load_products", return_value=sample_products),
         patch("main.init_db"),
         patch("main.add_product") as mock_product,
         patch("main.get_product_id", return_value=1),
-        patch("main.get_latest_price", return_value=100.0),
         patch("main.save_price") as mock_save,
     ):
+        mock_price_dependencies["parse_price"].return_value = 80.0
+        mock_price_dependencies["get_latest_price"].return_value = 100.0
         main()
         captured = capsys.readouterr()
-        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
+        mock_price_dependencies["fetch_page"].assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["parse_price"].assert_called_once_with(mock_price_dependencies["fetch_page"].return_value)
+        mock_product.assert_called_once_with(sample_products[0]["name"], sample_products[0]["url"])
+        mock_price_dependencies["get_latest_price"].assert_called_once_with(1)
         mock_save.assert_called_once_with(1, 80.0)
         assert "Price dropped:" in captured.out
         assert "(-20.00%)" in captured.out
 
 
-def test_main_price_increase(capsys):
+def test_main_price_increase(capsys, sample_products, mock_price_dependencies):
     with (
-        patch("main.load_products", return_value=[{"name":"Test Book", "url":"https://exemple.com/book"}]),
-        patch("main.fetch_page", return_value="<html></html>"),
-        patch("main.parse_price", return_value=100.0),
+        patch("main.load_products", return_value=sample_products),
         patch("main.init_db"),
         patch("main.add_product") as mock_product,
         patch("main.get_product_id", return_value=1),
-        patch("main.get_latest_price", return_value=80.0),
+        patch("main.save_price") as mock_save,
+    ):
+        mock_price_dependencies["parse_price"].return_value = 100.0
+        mock_price_dependencies["get_latest_price"].return_value = 80.0
+        main()
+        captured = capsys.readouterr()
+        mock_price_dependencies["fetch_page"].assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["parse_price"].assert_called_once_with(mock_price_dependencies["fetch_page"].return_value)
+        mock_product.assert_called_once_with(sample_products[0]["name"], sample_products[0]["url"])
+        mock_price_dependencies["get_latest_price"].assert_called_once_with(1)
+        mock_save.assert_called_once_with(1, 100.0)
+        assert "Price increased:" in captured.out
+        assert "(25.00%)" in captured.out
+
+
+def test_main_price_unchanged(capsys, sample_products, mock_price_dependencies):
+    with (
+        patch("main.load_products", return_value=sample_products),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=1),
         patch("main.save_price") as mock_save,
     ):
         main()
         captured = capsys.readouterr()
-        mock_product.assert_called_once_with("Test Book", "https://exemple.com/book")
-        mock_save.assert_called_once_with(1, 100.0)
-        assert "Price increased:" in captured.out
-        assert "(25.00%)" in captured.out
+        mock_price_dependencies["fetch_page"].assert_called_once_with("https://example.com/book")
+        mock_price_dependencies["parse_price"].assert_called_once_with(mock_price_dependencies["fetch_page"].return_value)
+        mock_product.assert_called_once_with("Test Book", "https://example.com/book")
+        mock_price_dependencies["get_latest_price"].assert_called_once_with(1)
+        mock_save.assert_called_once_with(1, 75.0)
+        assert "Price unchanged: Test Book - £75.00" in captured.out
+        assert "Price saved:" in captured.out
+
+
+def test_main_product_id_not_found(capsys, sample_products, mock_price_dependencies):
+    with (
+        patch("main.load_products", return_value=sample_products),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=None) as mock_get_product_id,
+        patch("main.save_price") as mock_save,
+    ):
+        main()
+        captured = capsys.readouterr()
+        mock_price_dependencies["fetch_page"].assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["parse_price"].assert_called_once_with(mock_price_dependencies["fetch_page"].return_value)
+        mock_product.assert_called_once_with(sample_products[0]["name"], sample_products[0]["url"])
+        mock_get_product_id.assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["get_latest_price"].assert_not_called()
+        mock_save.assert_not_called()
+        assert "Product ID not found: Test Book" in captured.out
+        
+
+def test_main_handles_missing_products_file(mock_price_dependencies):
+    error = FileNotFoundError("products.csv")
+    with (
+        patch("main.load_products", side_effect=error),
+        patch("main.logger.error") as mock_logger_error
+    ):
+        main()
+        mock_price_dependencies["fetch_page"].assert_not_called()
+        mock_logger_error.assert_called_once_with("Failed to load products: %s", error)
+
+
+def test_main_handles_database_error(capsys, sample_products, mock_price_dependencies):
+    error = sqlite3.OperationalError("database is locked")
+    with (
+        patch("main.load_products", return_value=sample_products),
+        patch("main.init_db"),
+        patch("main.add_product") as mock_product,
+        patch("main.get_product_id", return_value=1) as mock_get_product_id,
+        patch("main.logger.error") as mock_logger_error,
+        patch("main.save_price", side_effect=error) as mock_save
+    ):
+        main()
+        mock_price_dependencies["fetch_page"].assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["parse_price"].assert_called_once_with(mock_price_dependencies["fetch_page"].return_value)
+        mock_product.assert_called_once_with(sample_products[0]["name"], sample_products[0]["url"])
+        mock_get_product_id.assert_called_once_with(sample_products[0]["url"])
+        mock_price_dependencies["get_latest_price"].assert_called_once_with(1)
+        mock_save.assert_called_once_with(1, 75.0)
+        mock_logger_error.assert_called_once_with("Failed to save price for %s: %s", sample_products[0]["name"], error)
+        captured = capsys.readouterr()
+        assert "Price saved" not in captured.out

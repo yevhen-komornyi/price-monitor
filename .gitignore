@@ -4,3 +4,4 @@ __pycache__/
 *.db
 products.csv
 .env
+price_monitor.log

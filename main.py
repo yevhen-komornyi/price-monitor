@@ -1,9 +1,21 @@
 import csv
+import logging
 
 from scraper import fetch_page, parse_price
+import sqlite3
 
 from database import init_db, add_product, get_product_id, save_price, get_latest_price
 from price_utils import calculate_price_change
+
+logger = logging.getLogger(__name__)
+
+def setup_logging():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[logging.FileHandler("price_monitor.log", encoding="utf-8"), logging.StreamHandler()]
+    )
 
 def load_products(path):
     with open(path, mode='r', encoding='utf-8', newline='') as file:
@@ -20,18 +32,26 @@ def load_products(path):
         return products
 
 def main():
+    logger.info("PriceMonitor started")
     init_db()
-    products = load_products('products.csv')
+    try:
+        products = load_products('products.csv')
+    except FileNotFoundError as exc:
+        logger.error("Failed to load products: %s", exc)
+        return 
+
     for product in products:
         html = fetch_page(product['url'])
         
         if html is None:
+            logger.warning("Page unavailable: %s (%s)", product['name'], product['url'])
             print(f"Page unavailable: {product['name']} ({product['url']})")
             continue
         
         price = parse_price(html)
 
         if price is None:
+            logger.warning("Price unavailable: %s", product['name'])
             print(f"Price unavailable: {product['name']}")
             continue
 
@@ -39,6 +59,7 @@ def main():
         product_id = get_product_id(product['url'])
 
         if product_id is None:
+            logger.warning("Product ID not found: %s", product['name'])
             print(f"Product ID not found: {product['name']}")
             continue
 
@@ -62,9 +83,16 @@ def main():
 
         else:
             print(f'Price unchanged: {product["name"]} - £{price:.2f}')
+
+        try:
+            save_price(product_id, price)
+        except sqlite3.OperationalError as exc:
+            logger.error("Failed to save price for %s: %s", product["name"], exc)
+            continue
         
-        save_price(product_id, price)
         print(f'Price saved: {product["name"]} - £{price:.2f}')
 
+
 if __name__ == "__main__":
+    setup_logging()
     main()
