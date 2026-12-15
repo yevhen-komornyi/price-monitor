@@ -1,5 +1,5 @@
-from unittest.mock import patch
 import sqlite3
+from unittest.mock import call, patch
 
 from main import load_products, main
 
@@ -219,3 +219,37 @@ def test_main_handles_database_error(capsys, sample_products, mock_price_depende
         mock_logger_error.assert_called_once_with("Failed to save price for %s: %s", sample_products[0]["name"], error)
         captured = capsys.readouterr()
         assert "Price saved" not in captured.out
+
+
+def test_main_continues_after_database_error(capsys, mock_price_dependencies):
+    sample_products = [
+        {"name": "Book A", "url": "https://example.com/a"},
+        {"name": "Book B", "url": "https://example.com/b"},
+        {"name": "Book C", "url": "https://example.com/c"},
+    ]
+    with(
+        patch("main.load_products", return_value=sample_products),
+        patch("main.init_db"),
+        patch("main.add_product"),
+        patch("main.get_product_id") as mock_get_product_id,
+        patch("main.save_price") as mock_save,
+        patch("main.logger.error") as mock_logger_error,
+    ):
+        mock_get_product_id.side_effect = [1, 2, 3]
+        error = sqlite3.OperationalError("database is locked")
+        mock_save.side_effect = [None, error, None]
+        main()
+        mock_logger_error.assert_called_once_with(
+            "Failed to save price for %s: %s",
+            "Book B",
+            error
+        )
+        captured = capsys.readouterr()
+        assert "Price saved: Book A" in captured.out
+        assert "Price saved: Book B" not in captured.out
+        assert "Price saved: Book C" in captured.out
+        assert mock_save.call_args_list == [
+            call(1, 75.0),
+            call(2, 75.0),
+            call(3, 75.0),
+        ]

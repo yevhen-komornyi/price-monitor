@@ -1,11 +1,10 @@
 import csv
 import logging
-
-from scraper import fetch_page, parse_price
 import sqlite3
 
-from database import init_db, add_product, get_product_id, save_price, get_latest_price
+from database import add_product, get_latest_price, get_product_id, init_db, save_price
 from price_utils import calculate_price_change
+from scraper import fetch_page, parse_price
 
 logger = logging.getLogger(__name__)
 

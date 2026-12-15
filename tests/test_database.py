@@ -1,5 +1,15 @@
-from database import init_db, add_product, get_product_id, save_price, get_latest_price
 import sqlite3
+
+from database import (
+    add_product,
+    get_latest_price,
+    get_price_history,
+    get_product_id,
+    init_db,
+    save_price,
+)
+from scraper import fetch_page, parse_price
+
 
 def test_database_path(tmp_path):
     db_path = tmp_path / "test_prices.db"
@@ -15,7 +25,6 @@ def test_init_db(tmp_path, monkeypatch):
 
 
 def test_init_db_creates_tables(tmp_path, monkeypatch):
-    db_path = tmp_path / "prices.db"
     monkeypatch.chdir(tmp_path)
     init_db()
     conn = sqlite3.connect("prices.db")
@@ -179,3 +188,31 @@ def test_get_latest_price_for_different_products(tmp_path, monkeypatch):
     latest_price_second_book = get_latest_price(second_book_id)
     assert latest_price_first_book == 40.0
     assert latest_price_second_book == 90.0
+
+
+def test_get_price_history_returns_latest_records(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    db_path = tmp_path / "prices.db"
+    init_db()
+    add_product("First Book", "https://example.com/book-1")
+    product_id = get_product_id("https://example.com/book-1")
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.cursor()
+        data = [
+            (product_id, 100.0, "2026-12-10 12:00:00"),
+            (product_id, 90.0, "2026-12-11 12:00:00"),
+            (product_id, 80.0, "2026-12-12 12:00:00")
+        ]
+        cur.executemany("""
+            INSERT INTO price_history(product_id, price, checked_at)
+            VALUES (?, ?, ?)
+        """, data)
+        conn.commit()
+    finally:
+        conn.close()
+    history = get_price_history(product_id, limit=2)
+    assert history == [
+        (80.0, "2026-12-12 12:00:00"),
+        (90.0, "2026-12-11 12:00:00"),
+    ]

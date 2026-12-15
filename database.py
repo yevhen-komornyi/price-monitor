@@ -1,6 +1,7 @@
 import sqlite3
 from datetime import datetime
 
+
 def init_db():
     conn = sqlite3.connect('prices.db')
     conn.execute("PRAGMA foreign_keys = ON")
@@ -92,3 +93,22 @@ def get_latest_price(product_id):
     if result is None:
         return None
     return result[0]
+
+
+def get_price_history(product_id, limit=10):
+    conn = sqlite3.connect('prices.db')
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT price, checked_at
+            FROM price_history
+            WHERE product_id = ?
+            ORDER BY checked_at DESC, id DESC
+            LIMIT ?
+        """, 
+        (product_id, limit)
+        )
+        result = cur.fetchall()
+    finally:
+        conn.close()
+    return result

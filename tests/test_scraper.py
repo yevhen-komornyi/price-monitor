@@ -1,6 +1,9 @@
-import requests
 from unittest.mock import Mock, patch
+
+import requests
+
 from scraper import fetch_page, parse_price
+
 
 def test_parse_valid_price():
     html = '<p class="price_color">£51.77</p>'

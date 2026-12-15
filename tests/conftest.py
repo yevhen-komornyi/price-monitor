@@ -1,5 +1,6 @@
+from unittest.mock import DEFAULT, patch
+
 import pytest
-from unittest.mock import patch, DEFAULT
 
 
 @pytest.fixture
