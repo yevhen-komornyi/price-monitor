@@ -45,4 +45,3 @@ def test_previous_price_zero():
 )
 def test_price_change_parametrized(previous_price, current_price, expected):
     assert calculate_price_change(previous_price, current_price) == expected
-

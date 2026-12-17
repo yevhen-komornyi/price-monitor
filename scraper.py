@@ -1,3 +1,5 @@
+import math
+
 import requests
 from bs4 import BeautifulSoup
 
@@ -21,6 +23,8 @@ def parse_price(html):
     try:
         price_text = price_element.text
         price = float(price_text.replace("£", "").strip())
+        if price < 0 or not math.isfinite(price):
+            return None
     except ValueError:
         return None
     return price

@@ -1,7 +1,7 @@
 .venv/
 __pycache__/
 .pytest_cache/
+*.pyc
 *.db
-products.csv
+*.log
 .env
-price_monitor.log
